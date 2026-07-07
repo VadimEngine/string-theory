@@ -12,7 +12,17 @@
   cursor: pointer;
   border-radius: 0 0 5px 5px;
   box-sizing: border-box;
-  transition: background 0.06s;
+  transition: background 0.06s, box-shadow 0.06s;
+}
+
+/* Darken overlay on press — layered via box-shadow (not background) so it stays
+   visible even on already-highlighted (lit-root/lit-scale) keys, whose background
+   color would otherwise win the specificity fight against a plain background change.
+   `.pressed` is JS-driven (set in Piano.tsx): native :active can't be used here because
+   once a drag sets pointer capture, the browser keeps :active pinned to the original
+   key instead of following the pointer to whatever key it's currently over. */
+.pkey.pressed {
+  box-shadow: inset 0 0 0 999px rgba(0, 0, 0, 0.3);
 }
 
 .pkey.white {
@@ -26,7 +36,7 @@
   z-index: 1;
 }
 
-.pkey.white:active { background: #b8f5ce; }
+.pkey.white.pressed { background: #b8f5ce; }
 
 .pkey.black {
   background: #1c1c1c;
@@ -39,7 +49,7 @@
   z-index: 2;
 }
 
-.pkey.black:active { background: #16a34a; }
+.pkey.black.pressed { background: #16a34a; }
 
 .key-label-white {
   font-size: 10px;

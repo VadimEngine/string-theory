@@ -1,23 +1,50 @@
-import { useState } from 'react'
+import { useState, useRef, useEffect, useCallback } from 'react'
 import './App.css'
 import Tuner from './components/Tuner'
 import Scales from './components/Scales'
 import Theory from './components/Theory'
+import { version } from '../package.json'
 
 type Tab = 'tuner' | 'scales' | 'theory'
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('tuner')
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  const closeMenu = useCallback(() => setMenuOpen(false), [])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    function onOutside(e: PointerEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        closeMenu()
+      }
+    }
+    document.addEventListener('pointerdown', onOutside)
+    return () => document.removeEventListener('pointerdown', onOutside)
+  }, [menuOpen, closeMenu])
 
   return (
     <div className="app">
       <header className="app-header">
         <h1>String Theory</h1>
+        <div className="app-menu" ref={menuRef}>
+          <button className="hamburger-btn" aria-label="Menu"
+            onClick={() => setMenuOpen(v => !v)}>
+            <span /><span /><span />
+          </button>
+          {menuOpen && (
+            <div className="app-menu-dropdown">
+              <div className="app-menu-item">Version {version}</div>
+            </div>
+          )}
+        </div>
       </header>
 
       <main className="tab-content">
         {activeTab === 'tuner' && <Tuner />}
-        {activeTab === 'scales' && <Scales />}
+        <div className={`tab-panel${activeTab === 'scales' ? '' : ' hidden'}`}><Scales /></div>
         {activeTab === 'theory' && <Theory />}
       </main>
 

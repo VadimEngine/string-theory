@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 import { IS_BLACK, KEYS, MIDDLE_C, WHITE_W, NOTE_NAMES, FLAT_NOTE_NAMES, playNote, Key, ROOT_NAMES_FROM_A, ROOT_NAME_TO_PC, usesFlatEnharmonic } from '../music'
 import Piano from './Piano'
 import Fretboard, { NoteStyle } from './Fretboard'
-import { SCALE_INTERVALS, CHORD_INTERVALS, SCALE_DISPLAY_NAMES, SCALE_GROUPS, CHORD_GROUPS } from './Scales'
+import { SCALE_INTERVALS, CHORD_INTERVALS, SCALE_DISPLAY_NAMES, SCALE_GROUPS, CHORD_GROUPS } from './scaleChordData'
 import './Theory.css'
 
 // ── Staff note maths ──────────────────────────────────────────────
@@ -13,15 +13,16 @@ const LINE_SPACING  = 11
 const HALF_SPACE    = LINE_SPACING / 2
 const BOTTOM_LINE_Y = 60
 const E4_DIATONIC   = 30
-const BASS_OFFSET   = 28
 
+// One continuous diatonic-step scale covers both staves (treble bottom line = E4,
+// steps = 0), so middle C — 2 steps below E4 — lands exactly midway between the
+// bass staff's top line (A3, 2 steps further down) and the treble staff.
 function noteStaffY(midi: number, flat = false): number {
   const ni    = midi % 12
   const oct   = Math.floor(midi / 12) - 1
   const tbl   = flat ? CHROMATIC_TO_DIATONIC_FLAT : CHROMATIC_TO_DIATONIC
   const steps = (oct * 7 + tbl[ni]) - E4_DIATONIC
-  const y     = BOTTOM_LINE_Y - steps * HALF_SPACE
-  return steps <= -4 ? y + BASS_OFFSET : y
+  return BOTTOM_LINE_Y - steps * HALF_SPACE
 }
 
 function ledgerLineYs(midi: number, flat = false): number[] {
@@ -38,7 +39,7 @@ function ledgerLineYs(midi: number, flat = false): number[] {
   }
   if (steps <= -14) {
     for (let s = -14; s >= steps; s -= 2)
-      ys.push(BOTTOM_LINE_Y - s * HALF_SPACE + BASS_OFFSET)
+      ys.push(BOTTOM_LINE_Y - s * HALF_SPACE)
   }
   return ys
 }
@@ -490,8 +491,8 @@ export default function Theory() {
         {theoryTab === 'learn' && (
           <>
             <div className="sheet-area">
-              <svg viewBox="0 -8 300 178" className="staff-svg" preserveAspectRatio="xMidYMid meet">
-                <line x1="38" y1="16" x2="38" y2="154"
+              <svg viewBox="0 -8 300 150" className="staff-svg" preserveAspectRatio="xMidYMid meet">
+                <line x1="38" y1="16" x2="38" y2="126"
                   stroke="rgba(255,255,255,0.45)" strokeWidth="1.8" />
                 {[0,1,2,3,4].map(i => (
                   <line key={`t${i}`} x1="38" y1={16 + i * LINE_SPACING} x2="294" y2={16 + i * LINE_SPACING}
@@ -500,10 +501,10 @@ export default function Theory() {
                 <text x="40" y="60" fontSize="50" fill="rgba(255,255,255,0.65)"
                   fontFamily="'Times New Roman', Georgia, serif" style={{ userSelect: 'none' }}>𝄞</text>
                 {[0,1,2,3,4].map(i => (
-                  <line key={`b${i}`} x1="38" y1={110 + i * LINE_SPACING} x2="294" y2={110 + i * LINE_SPACING}
+                  <line key={`b${i}`} x1="38" y1={82 + i * LINE_SPACING} x2="294" y2={82 + i * LINE_SPACING}
                     stroke="rgba(255,255,255,0.4)" strokeWidth="1" />
                 ))}
-                <text x="40" y="136" fontSize="34" fill="rgba(255,255,255,0.65)"
+                <text x="40" y="108" fontSize="34" fill="rgba(255,255,255,0.65)"
                   fontFamily="'Times New Roman', Georgia, serif" style={{ userSelect: 'none' }}>𝄢</text>
                 {ny !== null && (
                   <g>

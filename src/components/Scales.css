@@ -1,3 +1,54 @@
+.scales-tab {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ── Learn / Play sub-tabs ─────────────────────────────────────── */
+.scales-subtabs {
+  flex-shrink: 0;
+  display: flex;
+  gap: 0;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 999px;
+  padding: 3px;
+  margin: 10px 16px 0;
+  width: fit-content;
+  align-self: center;
+}
+
+.scales-subtab-btn {
+  padding: 5px 22px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.scales-subtab-btn.active {
+  background: rgba(74, 222, 128, 0.18);
+  color: #4ade80;
+}
+
+/* Keep both sub-tab screens mounted so their state (list, selection, etc.)
+   survives switching tabs — just hide the inactive one. */
+.scales-tab-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.scales-tab-panel.hidden {
+  display: none;
+}
+
 .scales {
   flex: 1;
   min-height: 0;
@@ -12,9 +63,11 @@
 /* ── Top selectors row ───────────────────────────────────────── */
 .selectors-row {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+  row-gap: 10px;
 }
 
 /* Segmented control shared style */

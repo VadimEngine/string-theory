@@ -1,4 +1,4 @@
-import { useRef, useEffect } from 'react'
+import { useRef, useState, useEffect } from 'react'
 import {
   NOTE_NAMES,
   OPEN_STRINGS, NUM_FRETS, MARKER_FRETS,
@@ -21,10 +21,15 @@ interface FretboardProps {
   showLabels?: boolean
 }
 
+function posKey(si: number, fret: number): string {
+  return `${si}:${fret}`
+}
+
 export default function Fretboard({ onPress, getNoteDisplay, showLabels = true }: FretboardProps) {
   const draggingRef = useRef(false)
   const lastMidiRef = useRef<number | null>(null)
   const scrollRef   = useRef<HTMLDivElement>(null)
+  const [pressedPos, setPressedPos] = useState<string | null>(null)
 
   useEffect(() => {
     const el = scrollRef.current
@@ -41,13 +46,18 @@ export default function Fretboard({ onPress, getNoteDisplay, showLabels = true }
   function moveDrag(e: React.PointerEvent) {
     if (!draggingRef.current) return
     const el  = document.elementFromPoint(e.clientX, e.clientY)
-    const str = el?.getAttribute('data-midi') ?? el?.closest('[data-midi]')?.getAttribute('data-midi')
+    const hit = el?.hasAttribute('data-midi') ? el : el?.closest('[data-midi]')
+    const str = hit?.getAttribute('data-midi')
     if (!str) return
     const midi = parseInt(str)
     if (midi !== lastMidiRef.current) { lastMidiRef.current = midi; onPress(midi) }
+    setPressedPos(hit!.getAttribute('data-pos'))
   }
 
-  function endDrag() { draggingRef.current = false }
+  function endDrag() {
+    draggingRef.current = false
+    setPressedPos(null)
+  }
 
   return (
     <>
@@ -113,19 +123,25 @@ export default function Fretboard({ onPress, getNoteDisplay, showLabels = true }
           {/* Note circles */}
           {OPEN_STRINGS.map((openMidi, si) =>
             Array.from({ length: NUM_FRETS + 1 }, (_, fret) => {
-              const midi    = openMidi + fret
-              const display = getNoteDisplay(midi)
-              if (!display) return null
+              const midi     = openMidi + fret
+              const display  = getNoteDisplay(midi)
+              const isPressed = pressedPos === posKey(si, fret)
+              if (!display && !isPressed) return null
+              const shown = isPressed
+                ? (display
+                    ? { ...display, fill: '#fff', labelFill: '#000' }
+                    : { fill: 'rgba(255,255,255,0.4)', stroke: 'rgba(255,255,255,0.85)', labelFill: '#fff' })
+                : display!
               const cx = fretX(fret), cy = strY(si)
               return (
                 <g key={fret}>
                   <circle cx={cx} cy={cy} r={CIRCLE_R}
-                    fill={display.fill} stroke={display.stroke} strokeWidth="1.5" />
+                    fill={shown.fill} stroke={shown.stroke} strokeWidth="1.5" />
                   {showLabels && (
                     <text x={cx} y={cy + 4} textAnchor="middle" fontSize="9" fontWeight="700"
-                      fill={display.labelFill}
+                      fill={shown.labelFill}
                       style={{ userSelect: 'none', pointerEvents: 'none' }}>
-                      {display.label ?? NOTE_NAMES[midi % 12]}
+                      {shown.label ?? NOTE_NAMES[midi % 12]}
                     </text>
                   )}
                 </g>
@@ -141,12 +157,14 @@ export default function Fretboard({ onPress, getNoteDisplay, showLabels = true }
               const x    = fret === 0 ? fretX(0) - CIRCLE_R - 2 : NUT_X + NUT_W + (fret - 1) * FRET_W
               const w    = fret === 0 ? CIRCLE_R * 2 + 4 : FRET_W
               return (
-                <rect key={fret} data-midi={midi}
+                <rect key={fret} data-midi={midi} data-pos={posKey(si, fret)}
                   x={x} y={cy - STRING_H / 2} width={w} height={STRING_H}
                   fill="transparent" style={{ cursor: 'pointer' }}
-                  onPointerDown={() => {
+                  onPointerDown={e => {
+                    e.currentTarget.setPointerCapture(e.pointerId)
                     draggingRef.current = true
                     lastMidiRef.current = midi
+                    setPressedPos(posKey(si, fret))
                     onPress(midi)
                   }}
                 />
