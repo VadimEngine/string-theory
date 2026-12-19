@@ -1,0 +1,37 @@
+/* ── Touch-friendly scroll bar (see ScrollBar.tsx) ───────────── */
+/* The whole strip is the touch target; the visible rail is the thin line
+   in the middle of it. Sits at the bottom of a position:relative parent. */
+.scroll-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 34px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  z-index: 4;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+
+.scroll-bar-rail {
+  flex: 1;
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.scroll-bar-thumb {
+  height: 100%;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.3);
+  transition: background 0.12s, box-shadow 0.12s;
+}
+
+.scroll-bar.dragging .scroll-bar-thumb {
+  background: #4ade80;
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.18);
+}

@@ -1,8 +1,14 @@
-import { useState, useRef, useEffect, useCallback } from 'react'
-import { IS_BLACK, KEYS, MIDDLE_C, WHITE_W, NOTE_NAMES, FLAT_NOTE_NAMES, playNote, Key, ROOT_NAMES_FROM_A, ROOT_NAME_TO_PC, usesFlatEnharmonic } from '../music'
+import { useState, useRef, useEffect } from 'react'
+import { IS_BLACK, KEYS, NOTE_NAMES, FLAT_NOTE_NAMES, Key, ROOT_NAMES_FROM_A, ROOT_NAME_TO_PC, usesFlatEnharmonic } from '../music'
+import { playNote, stopAllNotes, loadVoice } from '../audio'
+import { usePianoScroll } from '../hooks'
+import ScrollBar from './ScrollBar'
+import { TrebleClef, BassClef } from './Clefs'
 import Piano from './Piano'
 import Fretboard, { NoteStyle } from './Fretboard'
-import { SCALE_INTERVALS, CHORD_INTERVALS, SCALE_DISPLAY_NAMES, SCALE_GROUPS, CHORD_GROUPS } from './scaleChordData'
+import PatternDropdown, { patternDisplayName } from './PatternDropdown'
+import Toggle from './Toggle'
+import { SCALE_INTERVALS, CHORD_INTERVALS } from './scaleChordData'
 import './Theory.css'
 
 // ── Staff note maths ──────────────────────────────────────────────
@@ -105,7 +111,6 @@ export default function Theory() {
   const [section, setSection]       = useState<TheorySection>('notes')
   const [theoryTab, setTheoryTab]   = useState<TheoryTab>('learn')
   const [instrument, setInstrument] = useState<Instrument>('piano')
-  const audioCtxRef = useRef<AudioContext | null>(null)
 
   // ── ET sub-tab ────────────────────────────────────────────────
   const [etTab, setEtTab] = useState<EtTab>('learn')
@@ -120,10 +125,6 @@ export default function Theory() {
   const [etLearnMode, setEtLearnMode] = useState<'scale' | 'chord'>('scale')
   const [etLearnRoot, setEtLearnRoot] = useState('C')
   const [etLearnType, setEtLearnType] = useState('Major')
-  const [etLearnDropOpen, setEtLearnDropOpen] = useState(false)
-  const etLearnDropRef = useRef<HTMLDivElement>(null)
-
-  const closeEtLearnDrop = useCallback(() => setEtLearnDropOpen(false), [])
 
   // ── ET Quiz state ─────────────────────────────────────────────
   const [etMode, setEtMode]           = useState<EtMode>('note')
@@ -137,49 +138,41 @@ export default function Theory() {
   const [etRevealed, setEtRevealed]   = useState(false)
   const [etWasCorrect, setEtWasCorrect] = useState(false)
 
-  useEffect(() => () => { audioCtxRef.current?.close() }, [])
+  // Fetch samples ahead of the first tap: the chosen instrument for the
+  // keyboards, piano for ear training and the chord cards.
+  useEffect(() => { void loadVoice(instrument) }, [instrument])
+  useEffect(() => { void loadVoice('piano') }, [])
 
-  useEffect(() => {
-    if (!etLearnDropOpen) return
-    function onOutside(e: PointerEvent) {
-      if (etLearnDropRef.current && !etLearnDropRef.current.contains(e.target as Node))
-        closeEtLearnDrop()
-    }
-    document.addEventListener('pointerdown', onOutside)
-    return () => document.removeEventListener('pointerdown', onOutside)
-  }, [etLearnDropOpen, closeEtLearnDrop])
+  // Leaving the tab: silence any run still playing and drop pending timers
+  useEffect(() => () => {
+    stopAllNotes()
+    if (rnTimeoutRef.current) clearTimeout(rnTimeoutRef.current)
+  }, [])
 
-  function getCtx(): AudioContext {
-    if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
-      audioCtxRef.current = new AudioContext()
-    }
-    return audioCtxRef.current
+  // Notes pressed on the on-screen instrument sound like that instrument
+  function pressAudio(midi: number) {
+    playNote(midi, { voice: instrument })
   }
 
-  function pressAudio(midi: number) {
-    const ctx = getCtx()
-    const go  = () => playNote(midi, ctx)
-    ctx.state === 'suspended' ? ctx.resume().then(go) : go()
+  // Ear training and chord cards: a run of notes up to the octave, or a
+  // lightly strummed chord. Replaces whatever was still sounding.
+  function playScale(rootMidi: number, type: string, stepSeconds: number) {
+    stopAllNotes()
+    const run = [...(SCALE_INTERVALS[type] ?? []), 12]
+    run.forEach((iv, i) => playNote(rootMidi + iv, { delay: i * stepSeconds, duration: stepSeconds }))
+  }
+
+  function playChord(rootMidi: number, type: string) {
+    stopAllNotes()
+    ;(CHORD_INTERVALS[type] ?? []).forEach((iv, i) => playNote(rootMidi + iv, { delay: i * 0.025 }))
   }
 
   // ── Sheet Music: Learn tab ────────────────────────────────────
   const [active, setActive]         = useState<Key | null>(null)
   const [showLabels, setShowLabels] = useState(true)
   const learnScrollRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (theoryTab !== 'learn' || instrument !== 'piano') return
-    const el = learnScrollRef.current
-    if (!el) return
-    el.scrollLeft = MIDDLE_C.left - el.clientWidth / 2 + WHITE_W / 2
-    const onWheel = (e: WheelEvent) => {
-      if (e.deltaX !== 0) return
-      e.preventDefault()
-      el.scrollLeft += e.deltaY
-    }
-    el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
-  }, [theoryTab, instrument])
+  const pianoShown = section === 'notes' && instrument === 'piano'
+  usePianoScroll(learnScrollRef, pianoShown && theoryTab === 'learn')
 
   function pressLearn(midi: number) {
     const key = KEYS.find(k => k.midi === midi)
@@ -214,20 +207,7 @@ export default function Theory() {
   const [feedback, setFeedback]           = useState<'prompt' | 'wrong'>('prompt')
   const firstAttemptRef                   = useRef(true)
   const quizScrollRef                     = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (theoryTab !== 'quiz' || instrument !== 'piano') return
-    const el = quizScrollRef.current
-    if (!el) return
-    el.scrollLeft = MIDDLE_C.left - el.clientWidth / 2 + WHITE_W / 2
-    const onWheel = (e: WheelEvent) => {
-      if (e.deltaX !== 0) return
-      e.preventDefault()
-      el.scrollLeft += e.deltaY
-    }
-    el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
-  }, [theoryTab, instrument])
+  usePianoScroll(quizScrollRef, pianoShown && theoryTab === 'quiz')
 
   function toggleNote(note: string) {
     setSelectedNotes(prev => {
@@ -248,7 +228,7 @@ export default function Theory() {
     setQuizStarted(true)
   }
 
-  const pressQuizKey = useCallback((midi: number) => {
+  function pressQuizKey(midi: number) {
     if (!quizNote) return
     pressAudio(midi)
     const pressedPc = midi % 12
@@ -268,7 +248,7 @@ export default function Theory() {
       setHighlightPc(correctPc)
       setFeedback('wrong')
     }
-  }, [quizNote, selectedNotes])
+  }
 
   function getQuizKeyClass(midi: number): string {
     return highlightPc !== null && midi % 12 === highlightPc ? ' quiz-correct' : ''
@@ -282,54 +262,27 @@ export default function Theory() {
   // ── ET Learn functions ────────────────────────────────────────
   function switchEtLearnMode(mode: 'scale' | 'chord') {
     setEtLearnMode(mode)
-    setEtLearnDropOpen(false)
     const pool = mode === 'scale' ? SCALE_INTERVALS : CHORD_INTERVALS
     if (!pool[etLearnType]) setEtLearnType('Major')
   }
 
   function etLearnPlay() {
-    const pc   = ROOT_NAME_TO_PC[etLearnRoot] ?? 0
-    const midi = 48 + pc
-    const ctx  = getCtx()
-    const go   = () => {
-      if (etLearnMode === 'scale') {
-        const ivs = SCALE_INTERVALS[etLearnType] ?? []
-        ivs.forEach((iv, i) => setTimeout(() => playNote(midi + iv, ctx), i * 250))
-        setTimeout(() => playNote(midi + 12, ctx), ivs.length * 250)
-      } else {
-        const ivs = CHORD_INTERVALS[etLearnType] ?? []
-        ivs.forEach((iv, i) => setTimeout(() => playNote(midi + iv, ctx), i * 25))
-      }
-    }
-    ctx.state === 'suspended' ? ctx.resume().then(go) : go()
+    const midi = 48 + (ROOT_NAME_TO_PC[etLearnRoot] ?? 0)
+    if (etLearnMode === 'scale') playScale(midi, etLearnType, 0.25)
+    else playChord(midi, etLearnType)
   }
 
   // ── ET Quiz functions ─────────────────────────────────────────
-  function etPlayNoteQ(midi: number, ctx: AudioContext) {
-    playNote(midi, ctx)
-  }
-
-  function etPlayScaleQ(rootMidi: number, scaleType: string, ctx: AudioContext) {
-    const ivs = SCALE_INTERVALS[scaleType]
-    ivs.forEach((iv, i) => setTimeout(() => playNote(rootMidi + iv, ctx), i * 200))
-    setTimeout(() => playNote(rootMidi + 12, ctx), ivs.length * 200)
-  }
-
-  function etPlayChordQ(rootMidi: number, chordType: string, ctx: AudioContext) {
-    CHORD_INTERVALS[chordType].forEach((iv, i) =>
-      setTimeout(() => playNote(rootMidi + iv, ctx), i * 25)
-    )
+  // Plays an ear-training question: a single note, a scale run or a chord
+  function etPlayQuestion(mode: EtMode, rootMidi: number, type: string) {
+    if (mode === 'note') { stopAllNotes(); playNote(rootMidi) }
+    else if (mode === 'scale') playScale(rootMidi, type, 0.2)
+    else playChord(rootMidi, type)
   }
 
   function etReplay() {
     if (etRootMidi === null || etAnswer === null) return
-    const ctx = getCtx()
-    const go = () => {
-      if (etMode === 'note') etPlayNoteQ(etRootMidi!, ctx)
-      else if (etMode === 'scale') etPlayScaleQ(etRootMidi!, etAnswer!, ctx)
-      else etPlayChordQ(etRootMidi!, etAnswer!, ctx)
-    }
-    ctx.state === 'suspended' ? ctx.resume().then(go) : go()
+    etPlayQuestion(etMode, etRootMidi, etAnswer)
   }
 
   function etPickChoices(correct: string, pool: string[]): string[] {
@@ -341,7 +294,6 @@ export default function Theory() {
   function etNext() {
     const noteArr = Array.from(etNotePool)
     if (noteArr.length === 0) return
-    const ctx = getCtx()
     const noteName = noteArr[Math.floor(Math.random() * noteArr.length)]
     const pc = ROOT_NAME_TO_PC[noteName] ?? 0
 
@@ -350,8 +302,7 @@ export default function Theory() {
       const choices = etPickChoices(noteName, noteArr)
       setEtRootMidi(midi); setEtAnswer(noteName); setEtChoices(choices)
       setEtRevealed(false); setEtWasCorrect(false)
-      const go = () => etPlayNoteQ(midi, ctx)
-      ctx.state === 'suspended' ? ctx.resume().then(go) : go()
+      etPlayQuestion('note', midi, noteName)
     } else if (etMode === 'scale') {
       const scaleArr = Array.from(etScalePool)
       if (scaleArr.length === 0) return
@@ -360,8 +311,7 @@ export default function Theory() {
       const choices = etPickChoices(scaleType, scaleArr)
       setEtRootMidi(midi); setEtAnswer(scaleType); setEtChoices(choices)
       setEtRevealed(false); setEtWasCorrect(false)
-      const go = () => etPlayScaleQ(midi, scaleType, ctx)
-      ctx.state === 'suspended' ? ctx.resume().then(go) : go()
+      etPlayQuestion('scale', midi, scaleType)
     } else {
       const chordArr = Array.from(etChordPool)
       if (chordArr.length === 0) return
@@ -370,8 +320,7 @@ export default function Theory() {
       const choices = etPickChoices(chordType, chordArr)
       setEtRootMidi(midi); setEtAnswer(chordType); setEtChoices(choices)
       setEtRevealed(false); setEtWasCorrect(false)
-      const go = () => etPlayChordQ(midi, chordType, ctx)
-      ctx.state === 'suspended' ? ctx.resume().then(go) : go()
+      etPlayQuestion('chord', midi, chordType)
     }
   }
 
@@ -384,6 +333,7 @@ export default function Theory() {
   }
 
   function resetEt() {
+    stopAllNotes()
     setEtRootMidi(null); setEtAnswer(null); setEtChoices([])
     setEtRevealed(false); setEtWasCorrect(false)
     setEtScore({ correct: 0, total: 0 })
@@ -418,14 +368,7 @@ export default function Theory() {
 
   // ── Roman numeral functions ───────────────────────────────────
   function rnPlay(rootPc: number, type: string, idx: number) {
-    const midi = 48 + rootPc
-    const ctx  = getCtx()
-    const go   = () => {
-      CHORD_INTERVALS[type]?.forEach((iv, i) =>
-        setTimeout(() => playNote(midi + iv, ctx), i * 25)
-      )
-    }
-    ctx.state === 'suspended' ? ctx.resume().then(go) : go()
+    playChord(48 + rootPc, type)
     setRnActive(idx)
     if (rnTimeoutRef.current) clearTimeout(rnTimeoutRef.current)
     rnTimeoutRef.current = setTimeout(() => setRnActive(null), 1400)
@@ -440,7 +383,9 @@ export default function Theory() {
     ...etLearnIntervals.map(iv => etLearnNoteNames[(etLearnPc + iv) % 12]),
     ...(etLearnMode === 'scale' ? [etLearnNoteNames[etLearnPc]] : []),
   ]
-  const etLearnLabel     = `${etLearnRoot} ${SCALE_DISPLAY_NAMES[etLearnType] ?? etLearnType}`
+  const etLearnLabel     = `${etLearnRoot} ${patternDisplayName(etLearnMode, etLearnType)}`
+  // Scale answers are shown by their full name ("Major / Ionian")
+  const etChoiceLabel    = (choice: string) => etMode === 'scale' ? patternDisplayName('scale', choice) : choice
 
   // ── Staff display values ──────────────────────────────────────
   const NOTE_X    = 155
@@ -498,14 +443,12 @@ export default function Theory() {
                   <line key={`t${i}`} x1="38" y1={16 + i * LINE_SPACING} x2="294" y2={16 + i * LINE_SPACING}
                     stroke="rgba(255,255,255,0.4)" strokeWidth="1" />
                 ))}
-                <text x="40" y="60" fontSize="50" fill="rgba(255,255,255,0.65)"
-                  fontFamily="'Times New Roman', Georgia, serif" style={{ userSelect: 'none' }}>𝄞</text>
+                <TrebleClef x={58} lineY={16 + 3 * LINE_SPACING} space={LINE_SPACING} />
                 {[0,1,2,3,4].map(i => (
                   <line key={`b${i}`} x1="38" y1={82 + i * LINE_SPACING} x2="294" y2={82 + i * LINE_SPACING}
                     stroke="rgba(255,255,255,0.4)" strokeWidth="1" />
                 ))}
-                <text x="40" y="108" fontSize="34" fill="rgba(255,255,255,0.65)"
-                  fontFamily="'Times New Roman', Georgia, serif" style={{ userSelect: 'none' }}>𝄢</text>
+                <BassClef x={57} lineY={82 + LINE_SPACING} space={LINE_SPACING} />
                 {ny !== null && (
                   <g>
                     {lYs.map((ly, i) => (
@@ -531,13 +474,7 @@ export default function Theory() {
             </div>
 
             <div className="theory-controls">
-              <label className="labels-toggle">
-                <span className="labels-toggle-text">Note labels</span>
-                <div className={`toggle-track${showLabels ? ' on' : ''}`}
-                  onClick={() => setShowLabels(v => !v)}>
-                  <div className="toggle-knob" />
-                </div>
-              </label>
+              <Toggle label="Note labels" checked={showLabels} onChange={setShowLabels} />
             </div>
 
             {instrument === 'piano' && (
@@ -547,6 +484,7 @@ export default function Theory() {
                   <Piano onPress={pressLearn} getKeyClass={getLearnKeyClass} showLabels={showLabels} />
                   <div className="piano-spacer" />
                 </div>
+                <ScrollBar target={learnScrollRef} />
               </div>
             )}
             {instrument === 'guitar' && (
@@ -574,8 +512,7 @@ export default function Theory() {
                   <line key={i} x1="38" y1={16 + i * LINE_SPACING} x2="294" y2={16 + i * LINE_SPACING}
                     stroke="rgba(255,255,255,0.4)" strokeWidth="1" />
                 ))}
-                <text x="40" y="62" fontSize="56" fill="rgba(255,255,255,0.65)"
-                  fontFamily="'Times New Roman', Georgia, serif" style={{ userSelect: 'none' }}>𝄞</text>
+                <TrebleClef x={58} lineY={16 + 3 * LINE_SPACING} space={LINE_SPACING} />
                 {qny !== null && quizStarted && (
                   <g>
                     {qlYs.map((ly, i) => (
@@ -617,6 +554,7 @@ export default function Theory() {
                   <Piano onPress={pressQuizKey} getKeyClass={getQuizKeyClass} showLabels={false} />
                   <div className="piano-spacer" />
                 </div>
+                <ScrollBar target={quizScrollRef} />
               </div>
             )}
             {instrument === 'guitar' && (
@@ -669,49 +607,8 @@ export default function Theory() {
                 <span className="et-pool-label">
                   {etLearnMode === 'scale' ? 'Scale' : 'Chord'}
                 </span>
-                <div className="pattern-dropdown" ref={etLearnDropRef}
-                  style={{ display: 'block' }}>
-                  <button
-                    className={`pattern-trigger${etLearnDropOpen ? ' open' : ''}`}
-                    style={{ width: '100%' }}
-                    onClick={() => setEtLearnDropOpen(v => !v)}>
-                    <span>{SCALE_DISPLAY_NAMES[etLearnType] ?? etLearnType}</span>
-                    <svg width="10" height="6" viewBox="0 0 10 6" fill="none" aria-hidden>
-                      <path d="M1 1l4 4 4-4" stroke="currentColor" strokeWidth="1.6"
-                        strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </button>
-                  {etLearnDropOpen && (
-                    <div className="pattern-menu">
-                      {etLearnMode === 'scale'
-                        ? SCALE_GROUPS.map(group => (
-                            <div key={group.label}>
-                              <div className="pattern-group-label">{group.label}</div>
-                              {group.types.map(t => (
-                                <button key={t}
-                                  className={`pattern-item${etLearnType === t ? ' active' : ''}`}
-                                  onClick={() => { setEtLearnType(t); setEtLearnDropOpen(false) }}>
-                                  {SCALE_DISPLAY_NAMES[t] ?? t}
-                                </button>
-                              ))}
-                            </div>
-                          ))
-                        : CHORD_GROUPS.map(group => (
-                            <div key={group.label}>
-                              <div className="pattern-group-label">{group.label}</div>
-                              {group.types.map(t => (
-                                <button key={t}
-                                  className={`pattern-item${etLearnType === t ? ' active' : ''}`}
-                                  onClick={() => { setEtLearnType(t); setEtLearnDropOpen(false) }}>
-                                  {t}
-                                </button>
-                              ))}
-                            </div>
-                          ))
-                      }
-                    </div>
-                  )}
-                </div>
+                <PatternDropdown kind={etLearnMode} value={etLearnType}
+                  onChange={setEtLearnType} fullWidth />
               </div>
 
               {/* Note display */}
@@ -766,7 +663,7 @@ export default function Theory() {
                       <button key={type}
                         className={`et-pool-btn${etScalePool.has(type) ? ' active' : ''}`}
                         onClick={() => toggleEtScale(type)}>
-                        {SCALE_DISPLAY_NAMES[type] ?? type}
+                        {patternDisplayName('scale', type)}
                       </button>
                     ))}
                   </div>
@@ -802,7 +699,7 @@ export default function Theory() {
                     : etMode === 'scale' ? 'Press Start to hear a scale'
                     : 'Press Start to hear a chord'
                   : etRevealed
-                    ? etWasCorrect ? '✓ Correct!' : `✗  It was "${etAnswer}"`
+                    ? etWasCorrect ? '✓ Correct!' : `✗  It was "${etChoiceLabel(etAnswer ?? '')}"`
                     : etMode === 'note' ? 'Which note did you hear?'
                       : etMode === 'scale' ? 'Which scale did you hear?'
                       : 'Which chord did you hear?'}
@@ -825,7 +722,7 @@ export default function Theory() {
                         : ''}`}
                       disabled={etRevealed}
                       onClick={() => etGuess(choice)}>
-                      {choice}
+                      {etChoiceLabel(choice)}
                     </button>
                   ))}
                 </div>

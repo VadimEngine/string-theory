@@ -2,31 +2,98 @@
 .play-builder {
   display: flex;
   flex-direction: column;
+  gap: 6px;
+}
+
+/* Scale/Chord switch and the pattern picker share one row */
+.play-type-row {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.play-type-dropdown {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Instrument switch on the left, what the instrument is showing on the right */
+.play-info-row {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
   gap: 10px;
 }
 
-.play-instrument-row {
-  justify-content: center;
+.play-info-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.play-info-text .scale-title {
+  font-size: 1.05rem;
+}
+
+.play-info-text .scale-title,
+.play-info-text .scale-description {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* For a chord, the chord-mode switch takes the place of the caption under
+   the title; kept short so the row is no taller than the instrument switch. */
+.toggle-btn.play-chord-toggle {
+  min-height: 26px;
+  font-size: 0.78rem;
+}
+
+/* Everything on this screen has to fit above the instrument without
+   scrolling, so the builder is a little tighter than on Learn. */
+.scales-play .root-btn {
+  min-height: 34px;
+}
+
+.scales-play .string-hint {
+  display: none;
+}
+
+/* ── Top controls: Scale/Chord toggle + beats/BPM steppers ──────── */
+.play-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.play-steppers-row {
+  display: flex;
+  gap: 8px;
 }
 
 /* ── Beats stepper ─────────────────────────────────────────────── */
 .beats-stepper {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   background: rgba(255, 255, 255, 0.06);
   border-radius: 999px;
   padding: 3px 4px;
 }
 
 .beats-btn {
-  width: 26px;
-  height: 26px;
+  width: 36px;
+  height: 36px;
   border: none;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.08);
   color: #f0f0f0;
-  font-size: 1rem;
+  font-size: 1.15rem;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
@@ -41,7 +108,7 @@
 .beats-btn:not(:disabled):active { background: rgba(255, 255, 255, 0.16); }
 
 .beats-value {
-  min-width: 60px;
+  min-width: 50px;
   text-align: center;
   font-size: 0.78rem;
   font-weight: 600;
@@ -49,15 +116,17 @@
   white-space: nowrap;
 }
 
-/* ── Add / Replace buttons ─────────────────────────────────────── */
+/* ── Add / Replace / Play buttons — one shared row ───────────────── */
 .play-builder-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .play-add-btn {
-  padding: 8px 20px;
+  padding: 0 16px;
+  min-height: 40px;
   border: 1px solid rgba(74, 222, 128, 0.4);
   border-radius: 999px;
   background: rgba(74, 222, 128, 0.12);
@@ -71,7 +140,8 @@
 .play-add-btn:active { background: rgba(74, 222, 128, 0.22); }
 
 .play-replace-btn {
-  padding: 8px 20px;
+  padding: 0 16px;
+  min-height: 40px;
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.08);
@@ -84,14 +154,9 @@
 
 .play-replace-btn:active { background: rgba(255, 255, 255, 0.16); }
 
-/* ── Transport ──────────────────────────────────────────────────── */
-.play-transport {
-  display: flex;
-  justify-content: center;
-}
-
 .play-transport-btn {
-  padding: 8px 26px;
+  padding: 0 20px;
+  min-height: 40px;
   border: 1px solid rgba(74, 222, 128, 0.4);
   border-radius: 999px;
   background: rgba(74, 222, 128, 0.12);
@@ -118,7 +183,7 @@
 /* ── Horizontal beat list ─────────────────────────────────────── */
 .play-list-wrap {
   position: relative;
-  margin: 0 -16px;
+  margin: 0 -14px;
 }
 
 .play-list-wrap::before,
@@ -148,7 +213,7 @@
   gap: 10px;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 6px 24px 14px;
+  padding: 4px 24px 8px;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
 }
@@ -174,7 +239,7 @@
   align-items: center;
   gap: 2px;
   position: relative;
-  padding: 8px 20px 8px 14px;
+  padding: 6px 18px 6px 12px;
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 12px;

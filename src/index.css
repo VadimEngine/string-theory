@@ -5,6 +5,12 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* No pull-to-refresh or page bounce while dragging across an instrument */
+html,
+body {
+  overscroll-behavior: none;
+}
+
 html,
 body,
 #root {
@@ -21,4 +27,27 @@ body {
   -moz-osx-font-smoothing: grayscale;
   background: #111;
   color: #e8e8e8;
+}
+
+/* Mobile: no double-tap zoom delay or accidental text selection on controls */
+button {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  font-family: inherit;
+}
+
+/* Reset for <Toggle>, which is a real button styled as a label + switch */
+.toggle-btn {
+  min-height: 40px;
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+}
+
+.toggle-btn .toggle-track {
+  display: block;
+  flex-shrink: 0;
 }

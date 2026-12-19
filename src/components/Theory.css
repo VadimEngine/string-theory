@@ -15,20 +15,22 @@
   border-radius: 999px;
   padding: 3px;
   margin: 10px 16px 0;
-  width: fit-content;
-  align-self: center;
+  align-self: stretch;
 }
 
 .theory-tab-btn {
-  padding: 5px 22px;
+  padding: 0 6px;
   border: none;
   border-radius: 999px;
   background: transparent;
   color: rgba(255, 255, 255, 0.4);
-  font-size: 0.82rem;
+  font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
+  min-height: 38px;
+  flex: 1;
+  white-space: nowrap;
 }
 
 .theory-tab-btn.active {
@@ -58,7 +60,9 @@
 .staff-svg {
   width: 100%;
   max-width: 360px;
-  height: auto;
+  /* Capped by screen height (the drawing scales to fit) so the instrument
+     below always has room. */
+  height: clamp(120px, 22dvh, 200px);
   overflow: visible;
 }
 
@@ -97,7 +101,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  padding: 8px 16px;
+  padding: 2px 16px;
   min-height: 40px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
@@ -154,7 +158,7 @@
   content: '';
   position: absolute;
   top: 0;
-  bottom: 20px;
+  bottom: 36px;
   width: 20px;
   z-index: 3;
   pointer-events: none;
@@ -175,19 +179,27 @@
   height: 100%;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 16px 0 20px;
+  padding: 10px 0 36px;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
   display: flex;
-  align-items: center;
+  align-items: stretch;
 }
 
-.theory .piano-scroll::-webkit-scrollbar        { height: 5px; }
-.theory .piano-scroll::-webkit-scrollbar-track  { background: rgba(255, 255, 255, 0.05); border-radius: 3px; }
-.theory .piano-scroll::-webkit-scrollbar-thumb  {
-  background: rgba(255, 255, 255, 0.28);
-  border-radius: 3px;
+.theory .string-hint {
+  display: none;
 }
+
+/* The keyboard takes whatever height is left under the staff. */
+.theory .piano-keys {
+  height: auto;
+  min-height: 80px;
+  max-height: 210px;
+}
+
+/* The native scroll bar is replaced by <ScrollBar>, which is easier to drag. */
+.theory .piano-scroll { scrollbar-width: none; }
+.theory .piano-scroll::-webkit-scrollbar { display: none; }
 
 .theory .piano-spacer {
   min-width: 20px;
@@ -215,16 +227,15 @@
 
 .quiz-note-picker {
   flex-shrink: 0;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
   gap: 6px;
-  justify-content: center;
   padding: 10px 16px 8px;
 }
 
 .quiz-note-btn {
-  padding: 5px 0;
-  width: 42px;
+  padding: 0;
+  min-height: 38px;
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 8px;
@@ -245,7 +256,7 @@
   flex-shrink: 0;
   display: flex;
   justify-content: center;
-  padding: 6px 16px 0;
+  padding: 6px 16px 8px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 
@@ -315,23 +326,23 @@
 }
 
 .et-learn-root-row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: 6px;
+  grid-template-columns: repeat(6, 1fr);
 }
 
 .et-learn-root-btn {
-  padding: 5px 0;
-  width: 42px;
+  padding: 0;
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 8px;
   color: rgba(255, 255, 255, 0.35);
-  font-size: 0.82rem;
+  font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
   font-family: inherit;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
+  min-height: 40px;
 }
 
 .et-learn-root-btn.active {
@@ -394,16 +405,17 @@
 
 .et-mode-btn {
   flex: 1;
-  padding: 5px 14px;
+  padding: 0 14px;
   border: none;
   border-radius: 999px;
   background: transparent;
   color: rgba(255, 255, 255, 0.4);
-  font-size: 0.82rem;
+  font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
   font-family: inherit;
+  min-height: 38px;
 }
 
 .et-mode-btn.active {
@@ -563,8 +575,9 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
-  padding: 16px 16px 28px;
+  gap: 12px;
+  padding: 12px 16px 16px;
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -576,23 +589,23 @@
 }
 
 .rn-key-row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: 6px;
+  grid-template-columns: repeat(6, 1fr);
 }
 
 .rn-key-btn {
-  padding: 5px 0;
-  width: 42px;
+  padding: 0;
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 8px;
   color: rgba(255, 255, 255, 0.35);
-  font-size: 0.82rem;
+  font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
   font-family: inherit;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
+  min-height: 40px;
 }
 
 .rn-key-btn.active {
@@ -606,14 +619,20 @@
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 10px;
+  /* The cards share whatever height is left, so all seven fit on screen */
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 440px;
+  grid-auto-rows: minmax(64px, 1fr);
 }
 
 .rn-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 14px 8px 12px;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 8px;
   border-radius: 12px;
   border: 1px solid transparent;
   cursor: pointer;

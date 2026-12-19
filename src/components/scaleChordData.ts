@@ -30,8 +30,8 @@ export const SCALE_INTERVALS: Record<string, number[]> = {
 }
 
 export const SCALE_GROUPS = [
-  { label: 'Pentatonic & Blues', types: ['Major Pentatonic', 'Minor Pentatonic', 'Blues'] },
   { label: 'Diatonic Modes',     types: ['Major', 'Minor', 'Dorian', 'Phrygian', 'Lydian', 'Mixolydian', 'Locrian'] },
+  { label: 'Pentatonic & Blues', types: ['Major Pentatonic', 'Minor Pentatonic', 'Blues'] },
   { label: 'Other Scales',       types: ['Harmonic Minor', 'Melodic Minor', 'Hungarian Minor', 'Double Harmonic'] },
   { label: 'Symmetric',          types: ['Whole Tone', 'Diminished', 'Chromatic'] },
 ]

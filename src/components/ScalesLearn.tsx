@@ -1,6 +1,11 @@
-import { useState, useRef, useEffect, useCallback } from 'react'
-import { NOTE_NAMES, FLAT_NOTE_NAMES, ROOT_NAMES, PC_FROM_A, MIDDLE_C, WHITE_W, playNote, usesFlatEnharmonic } from '../music'
-import { SCALE_INTERVALS, CHORD_INTERVALS, SCALE_GROUPS, CHORD_GROUPS, SCALE_DISPLAY_NAMES } from './scaleChordData'
+import { useState, useRef, useEffect } from 'react'
+import { NOTE_NAMES, FLAT_NOTE_NAMES, ROOT_NAMES, PC_FROM_A, usesFlatEnharmonic } from '../music'
+import { playNote, loadVoice } from '../audio'
+import { usePianoScroll } from '../hooks'
+import ScrollBar from './ScrollBar'
+import { SCALE_INTERVALS, CHORD_INTERVALS } from './scaleChordData'
+import PatternDropdown from './PatternDropdown'
+import Toggle from './Toggle'
 import Piano from './Piano'
 import Fretboard, { NoteStyle } from './Fretboard'
 import './Scales.css'
@@ -35,25 +40,13 @@ export default function ScalesLearn() {
   const [patternType, setPatternType] = useState('Major')
   const [showLabels, setShowLabels]   = useState(true)
 
-  const [dropdownOpen, setDropdownOpen] = useState(false)
   const [chordMode, setChordMode]       = useState(false)
 
-  const audioCtxRef    = useRef<AudioContext | null>(null)
   const pianoScrollRef = useRef<HTMLDivElement>(null)
-  const dropdownRef    = useRef<HTMLDivElement>(null)
+  usePianoScroll(pianoScrollRef, instrument === 'piano')
 
-  const closeDropdown = useCallback(() => setDropdownOpen(false), [])
-
-  useEffect(() => {
-    if (!dropdownOpen) return
-    function onOutside(e: PointerEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        closeDropdown()
-      }
-    }
-    document.addEventListener('pointerdown', onOutside)
-    return () => document.removeEventListener('pointerdown', onOutside)
-  }, [dropdownOpen, closeDropdown])
+  // Fetch the instrument's samples ahead of the first tap
+  useEffect(() => { void loadVoice(instrument) }, [instrument])
 
   const intervals    = (mode === 'scales' ? SCALE_INTERVALS : CHORD_INTERVALS)[patternType]
   const noteSet      = new Set(intervals.map(i => (root + i) % 12))
@@ -66,38 +59,15 @@ export default function ScalesLearn() {
     ? `${ROOT_NAMES[root]} ${patternType} Scale`
     : `${ROOT_NAMES[root]} ${patternType}`
 
-  useEffect(() => {
-    if (instrument !== 'piano') return
-    const el = pianoScrollRef.current
-    if (!el) return
-    el.scrollLeft = MIDDLE_C.left + 24 - el.clientWidth / 2 + WHITE_W / 2
-    const onWheel = (e: WheelEvent) => {
-      if (e.deltaX !== 0) return
-      e.preventDefault()
-      el.scrollLeft += e.deltaY
-    }
-    el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
-  }, [instrument])
-
-  useEffect(() => () => { audioCtxRef.current?.close() }, [])
-
   function press(midi: number) {
-    if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
-      audioCtxRef.current = new AudioContext()
+    if (chordMode && mode === 'chords') {
+      // Root at or to the left of the pressed note (nearest below)
+      const semAbove = ((midi - root) % 12 + 12) % 12
+      const baseRoot = midi - semAbove
+      intervals.forEach(interval => playNote(baseRoot + interval, { voice: instrument }))
+    } else {
+      playNote(midi, { voice: instrument })
     }
-    const ctx = audioCtxRef.current
-    const play = () => {
-      if (chordMode && mode === 'chords') {
-        // Root at or to the left of the pressed note (nearest below)
-        const semAbove = ((midi - root) % 12 + 12) % 12
-        const baseRoot = midi - semAbove
-        intervals.forEach(interval => playNote(baseRoot + interval, ctx))
-      } else {
-        playNote(midi, ctx)
-      }
-    }
-    ctx.state === 'suspended' ? ctx.resume().then(play) : play()
   }
 
   function getKeyClass(midi: number): string {
@@ -132,7 +102,6 @@ export default function ScalesLearn() {
                 const avail = m === 'scales' ? SCALE_INTERVALS : CHORD_INTERVALS
                 if (!avail[patternType]) setPatternType('Major')
                 if (m === 'scales') setChordMode(false)
-                setDropdownOpen(false)
                 setMode(m)
               }}
             >{m === 'scales' ? 'Scales' : 'Chords'}</button>
@@ -150,49 +119,11 @@ export default function ScalesLearn() {
 
       {/* ── Pattern type dropdown + chord mode toggle ──────────── */}
       <div className="scale-type-row">
-        <div className="pattern-dropdown" ref={dropdownRef}>
-          <button
-            className={`pattern-trigger${dropdownOpen ? ' open' : ''}`}
-            onClick={() => setDropdownOpen(v => !v)}
-          >
-            <span>{mode === 'scales' ? (SCALE_DISPLAY_NAMES[patternType] ?? patternType) : patternType}</span>
-            <svg width="10" height="6" viewBox="0 0 10 6" fill="none" aria-hidden>
-              <path d="M1 1l4 4 4-4" stroke="currentColor" strokeWidth="1.6"
-                strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-
-          {dropdownOpen && (
-            <div className="pattern-menu">
-              {mode === 'scales' ? (
-                SCALE_GROUPS.map(group => (
-                  <div key={group.label}>
-                    <div className="pattern-group-label">{group.label}</div>
-                    {group.types.map(t => (
-                      <button key={t}
-                        className={`pattern-item${patternType === t ? ' active' : ''}`}
-                        onClick={() => { setPatternType(t); setDropdownOpen(false) }}
-                      >{SCALE_DISPLAY_NAMES[t] ?? t}</button>
-                    ))}
-                  </div>
-                ))
-              ) : (
-                CHORD_GROUPS.map(group => (
-                  <div key={group.label}>
-                    <div className="pattern-group-label">{group.label}</div>
-                    {group.types.map(t => (
-                      <button key={t}
-                        className={`pattern-item${patternType === t ? ' active' : ''}`}
-                        onClick={() => { setPatternType(t); setDropdownOpen(false) }}
-                      >{t}</button>
-                    ))}
-                  </div>
-                ))
-              )}
-            </div>
-          )}
-        </div>
-
+        <PatternDropdown
+          kind={mode === 'scales' ? 'scale' : 'chord'}
+          value={patternType}
+          onChange={setPatternType}
+        />
       </div>
 
       {/* ── Root note picker ─────────────────────────────────── */}
@@ -226,13 +157,8 @@ export default function ScalesLearn() {
             {mode === 'chords' ? 'Chord tone' : 'Scale note'}
           </span>
           {mode === 'chords' && (
-            <label className="chord-mode-label">
-              <span className="labels-toggle-text">Chord mode</span>
-              <div className={`toggle-track${chordMode ? ' on' : ''}`}
-                onClick={() => setChordMode(v => !v)}>
-                <div className="toggle-knob" />
-              </div>
-            </label>
+            <Toggle label="Chord mode" className="chord-mode-label"
+              checked={chordMode} onChange={setChordMode} />
           )}
         </div>
       </div>
@@ -246,13 +172,7 @@ export default function ScalesLearn() {
       {instrument === 'piano' && (
         <>
           <div className="sp-controls">
-            <label className="labels-toggle">
-              <span className="labels-toggle-text">Note labels</span>
-              <div className={`toggle-track${showLabels ? ' on' : ''}`}
-                onClick={() => setShowLabels(v => !v)}>
-                <div className="toggle-knob" />
-              </div>
-            </label>
+            <Toggle label="Note labels" checked={showLabels} onChange={setShowLabels} />
           </div>
 
           <div className="piano-wrap">
@@ -261,6 +181,7 @@ export default function ScalesLearn() {
               <Piano onPress={press} getKeyClass={getKeyClass} showLabels={showLabels} />
               <div className="piano-spacer" />
             </div>
+            <ScrollBar target={pianoScrollRef} />
           </div>
         </>
       )}

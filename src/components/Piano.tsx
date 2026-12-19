@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { KEYS, PIANO_W, WHITE_W, WHITE_H, BLACK_W, BLACK_H } from '../music'
+import { KEYS, PIANO_W, WHITE_W, BLACK_W } from '../music'
 import './Piano.css'
 
 interface PianoProps {
@@ -56,14 +56,14 @@ export default function Piano({ onPress, getKeyClass, showLabels = true }: Piano
       {KEYS.filter(k => !k.black).map(k => (
         <div key={k.midi} data-midi={k.midi}
           className={`pkey white${getKeyClass(k.midi)}${pressedMidi === k.midi ? ' pressed' : ''}`}
-          style={{ left: k.left, width: WHITE_W - 1, height: WHITE_H }}>
+          style={{ left: k.left, width: WHITE_W - 1 }}>
           {showLabels && <span className="key-label-white">{k.note}{k.octave}</span>}
         </div>
       ))}
       {KEYS.filter(k => k.black).map(k => (
         <div key={k.midi} data-midi={k.midi}
           className={`pkey black${getKeyClass(k.midi)}${pressedMidi === k.midi ? ' pressed' : ''}`}
-          style={{ left: k.left, width: BLACK_W, height: BLACK_H }}>
+          style={{ left: k.left, width: BLACK_W }}>
           {showLabels && <span className="key-label-black">{k.note}</span>}
         </div>
       ))}

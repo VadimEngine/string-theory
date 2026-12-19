@@ -1,6 +1,12 @@
-import { useState, useRef, useEffect, useCallback } from 'react'
-import { NOTE_NAMES, FLAT_NOTE_NAMES, ROOT_NAMES, PC_FROM_A, MIDDLE_C, WHITE_W, playNote, usesFlatEnharmonic } from '../music'
-import { SCALE_INTERVALS, CHORD_INTERVALS, SCALE_GROUPS, CHORD_GROUPS, SCALE_DISPLAY_NAMES } from './scaleChordData'
+import { useState, useRef, useEffect } from 'react'
+import { NOTE_NAMES, FLAT_NOTE_NAMES, ROOT_NAMES, PC_FROM_A, usesFlatEnharmonic } from '../music'
+import { playNote, stopAllNotes, loadVoice } from '../audio'
+import { usePianoScroll, useWakeLock } from '../hooks'
+import ScrollBar from './ScrollBar'
+import { usePersistedState } from '../storage'
+import { SCALE_INTERVALS, CHORD_INTERVALS } from './scaleChordData'
+import PatternDropdown, { patternDisplayName } from './PatternDropdown'
+import Toggle from './Toggle'
 import Piano from './Piano'
 import Fretboard, { NoteStyle } from './Fretboard'
 import './Scales.css'
@@ -26,8 +32,33 @@ const MAX_BPM     = 240
 const DEFAULT_BPM = 100
 const BPM_STEP    = 5
 
+// Chords and scales in a progression are voiced from C3 upward
+const PLAYBACK_BASE_MIDI = 48
+
+// crypto.randomUUID only exists on secure origins (not on a LAN dev URL)
+const newId = () =>
+  typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : Math.random().toString(36).slice(2) + Date.now().toString(36)
+
+function loadItems(stored: unknown): PlayItem[] {
+  if (!Array.isArray(stored)) return []
+  return stored.filter((it): it is PlayItem =>
+    typeof it === 'object' && it !== null &&
+    typeof it.id === 'string' &&
+    (it.kind === 'scale' || it.kind === 'chord') &&
+    Number.isInteger(it.root) && it.root >= 0 && it.root < 12 &&
+    typeof it.type === 'string' &&
+    (it.kind === 'scale' ? SCALE_INTERVALS : CHORD_INTERVALS)[it.type] !== undefined &&
+    Number.isInteger(it.beats) && it.beats >= MIN_BEATS && it.beats <= MAX_BEATS
+  )
+}
+
+const loadBpm = (stored: unknown): number =>
+  typeof stored === 'number' && stored >= MIN_BPM && stored <= MAX_BPM ? stored : DEFAULT_BPM
+
 export default function ScalesPlay() {
-  const [items, setItems]           = useState<PlayItem[]>([])
+  const [items, setItems]           = usePersistedState('st-play-items', loadItems)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [isPlaying, setIsPlaying]   = useState(false)
@@ -43,44 +74,23 @@ export default function ScalesPlay() {
   const [root, setRoot]               = useState(4)
   const [patternType, setPatternType] = useState('Major')
   const [beats, setBeats]             = useState(DEFAULT_BEATS)
-  const [bpm, setBpm]                 = useState(DEFAULT_BPM)
-  const [dropdownOpen, setDropdownOpen] = useState(false)
+  const [bpm, setBpm]                 = usePersistedState('st-play-bpm', loadBpm)
 
   const [instrument, setInstrument] = useState<Instrument>('guitar')
   const [chordMode, setChordMode]   = useState(false)
 
-  const audioCtxRef    = useRef<AudioContext | null>(null)
   const pianoScrollRef = useRef<HTMLDivElement>(null)
-  const dropdownRef    = useRef<HTMLDivElement>(null)
+  usePianoScroll(pianoScrollRef, instrument === 'piano')
 
-  const closeDropdown = useCallback(() => setDropdownOpen(false), [])
+  // Fetch the instrument's samples ahead of the first tap
+  useEffect(() => { void loadVoice(instrument) }, [instrument])
 
-  useEffect(() => {
-    if (!dropdownOpen) return
-    function onOutside(e: PointerEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        closeDropdown()
-      }
-    }
-    document.addEventListener('pointerdown', onOutside)
-    return () => document.removeEventListener('pointerdown', onOutside)
-  }, [dropdownOpen, closeDropdown])
+  // Read through a ref so switching instrument mid-playback changes the
+  // sound without restarting the progression.
+  const instrumentRef = useRef(instrument)
+  useEffect(() => { instrumentRef.current = instrument }, [instrument])
 
-  useEffect(() => {
-    if (instrument !== 'piano') return
-    const el = pianoScrollRef.current
-    if (!el) return
-    el.scrollLeft = MIDDLE_C.left + 24 - el.clientWidth / 2 + WHITE_W / 2
-    const onWheel = (e: WheelEvent) => {
-      if (e.deltaX !== 0) return
-      e.preventDefault()
-      el.scrollLeft += e.deltaY
-    }
-    el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
-  }, [instrument])
-
-  useEffect(() => () => { audioCtxRef.current?.close() }, [])
+  useWakeLock(isPlaying)
 
   // ── Playback: cycle through the list and repeat ────────────────
   useEffect(() => {
@@ -92,21 +102,27 @@ export default function ScalesPlay() {
       const item = items[i % items.length]
       setSelectedId(item.id)
 
-      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
-        audioCtxRef.current = new AudioContext()
+      const seconds = item.beats * (60 / bpm)
+      const voice   = instrumentRef.current
+      const base    = PLAYBACK_BASE_MIDI + item.root
+      stopAllNotes()   // don't let the previous item ring into this one
+      if (item.kind === 'chord') {
+        CHORD_INTERVALS[item.type].forEach(interval => playNote(base + interval, { voice }))
+      } else {
+        // A scale is played as a run up to the octave, spread across its beats
+        const run = [...SCALE_INTERVALS[item.type], 12]
+        run.forEach((interval, n) =>
+          playNote(base + interval, { voice, delay: (n * seconds) / run.length, duration: seconds / run.length }))
       }
-      const ctx = audioCtxRef.current
-      const ivals = (item.kind === 'scale' ? SCALE_INTERVALS : CHORD_INTERVALS)[item.type]
-      const doPlay = () => ivals.forEach(interval => playNote(item.root + interval, ctx))
-      ctx.state === 'suspended' ? ctx.resume().then(doPlay) : doPlay()
 
-      playTimeoutRef.current = window.setTimeout(() => playStep(i + 1), item.beats * (60000 / bpm))
+      playTimeoutRef.current = window.setTimeout(() => playStep(i + 1), seconds * 1000)
     }
 
     playStep(0)
     return () => {
       cancelled = true
       if (playTimeoutRef.current !== null) clearTimeout(playTimeoutRef.current)
+      stopAllNotes()
     }
   }, [isPlaying, items, bpm])
 
@@ -115,7 +131,7 @@ export default function ScalesPlay() {
   }, [items])
 
   function addItem() {
-    setItems(prev => [...prev, { id: crypto.randomUUID(), kind, root, type: patternType, beats }])
+    setItems(prev => [...prev, { id: newId(), kind, root, type: patternType, beats }])
   }
 
   function removeItem(id: string) {
@@ -204,21 +220,14 @@ export default function ScalesPlay() {
   const names     = flatKey ? FLAT_NOTE_NAMES : NOTE_NAMES
 
   function press(midi: number) {
-    if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
-      audioCtxRef.current = new AudioContext()
+    if (chordMode && displaySource.kind === 'chord') {
+      // Root at or to the left of the pressed note (nearest below)
+      const semAbove = ((midi - displaySource.root) % 12 + 12) % 12
+      const baseRoot = midi - semAbove
+      intervals.forEach(interval => playNote(baseRoot + interval, { voice: instrument }))
+    } else {
+      playNote(midi, { voice: instrument })
     }
-    const ctx = audioCtxRef.current
-    const play = () => {
-      if (chordMode && displaySource.kind === 'chord') {
-        // Root at or to the left of the pressed note (nearest below)
-        const semAbove = ((midi - displaySource.root) % 12 + 12) % 12
-        const baseRoot = midi - semAbove
-        intervals.forEach(interval => playNote(baseRoot + interval, ctx))
-      } else {
-        playNote(midi, ctx)
-      }
-    }
-    ctx.state === 'suspended' ? ctx.resume().then(play) : play()
   }
 
   function getKeyClass(midi: number): string {
@@ -241,16 +250,16 @@ export default function ScalesPlay() {
   }
 
   function itemLabel(source: { kind: Kind; root: number; type: string }): string {
-    const typeLabel = source.kind === 'scale' ? (SCALE_DISPLAY_NAMES[source.type] ?? source.type) : source.type
-    return `${ROOT_NAMES[source.root]} ${typeLabel}`
+    return `${ROOT_NAMES[source.root]} ${patternDisplayName(source.kind, source.type)}`
   }
 
   return (
-    <div className="scales">
+    <div className="scales scales-play">
 
       {/* ── Builder row ──────────────────────────────────────── */}
       <div className="play-builder">
-        <div className="selectors-row">
+        <div className="play-controls">
+          <div className="play-type-row">
           <div className="seg-control">
             {(['scale', 'chord'] as Kind[]).map(k => (
               <button key={k}
@@ -258,72 +267,32 @@ export default function ScalesPlay() {
                 onClick={() => {
                   const avail = k === 'scale' ? SCALE_INTERVALS : CHORD_INTERVALS
                   if (!avail[patternType]) setPatternType('Major')
-                  setDropdownOpen(false)
                   setKind(k)
                 }}
               >{k === 'scale' ? 'Scale' : 'Chord'}</button>
             ))}
           </div>
-
-          <div className="beats-stepper">
-            <button className="beats-btn" disabled={beats <= MIN_BEATS}
-              onClick={() => setBeats(b => Math.max(MIN_BEATS, b - 1))}>−</button>
-            <span className="beats-value">{beats} beat{beats !== 1 ? 's' : ''}</span>
-            <button className="beats-btn" disabled={beats >= MAX_BEATS}
-              onClick={() => setBeats(b => Math.min(MAX_BEATS, b + 1))}>+</button>
+          <div className="play-type-dropdown">
+            <PatternDropdown kind={kind} value={patternType} onChange={setPatternType} fullWidth />
+          </div>
           </div>
 
-          <div className="beats-stepper">
-            <button className="beats-btn" disabled={bpm <= MIN_BPM}
-              onClick={() => setBpm(b => Math.max(MIN_BPM, b - BPM_STEP))}>−</button>
-            <span className="beats-value">{bpm} BPM</span>
-            <button className="beats-btn" disabled={bpm >= MAX_BPM}
-              onClick={() => setBpm(b => Math.min(MAX_BPM, b + BPM_STEP))}>+</button>
-          </div>
-        </div>
+          <div className="play-steppers-row">
+            <div className="beats-stepper">
+              <button className="beats-btn" disabled={beats <= MIN_BEATS}
+                onClick={() => setBeats(b => Math.max(MIN_BEATS, b - 1))}>−</button>
+              <span className="beats-value">{beats} beat{beats !== 1 ? 's' : ''}</span>
+              <button className="beats-btn" disabled={beats >= MAX_BEATS}
+                onClick={() => setBeats(b => Math.min(MAX_BEATS, b + 1))}>+</button>
+            </div>
 
-        <div className="scale-type-row">
-          <div className="pattern-dropdown" ref={dropdownRef}>
-            <button
-              className={`pattern-trigger${dropdownOpen ? ' open' : ''}`}
-              onClick={() => setDropdownOpen(v => !v)}
-            >
-              <span>{kind === 'scale' ? (SCALE_DISPLAY_NAMES[patternType] ?? patternType) : patternType}</span>
-              <svg width="10" height="6" viewBox="0 0 10 6" fill="none" aria-hidden>
-                <path d="M1 1l4 4 4-4" stroke="currentColor" strokeWidth="1.6"
-                  strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-
-            {dropdownOpen && (
-              <div className="pattern-menu">
-                {kind === 'scale' ? (
-                  SCALE_GROUPS.map(group => (
-                    <div key={group.label}>
-                      <div className="pattern-group-label">{group.label}</div>
-                      {group.types.map(t => (
-                        <button key={t}
-                          className={`pattern-item${patternType === t ? ' active' : ''}`}
-                          onClick={() => { setPatternType(t); setDropdownOpen(false) }}
-                        >{SCALE_DISPLAY_NAMES[t] ?? t}</button>
-                      ))}
-                    </div>
-                  ))
-                ) : (
-                  CHORD_GROUPS.map(group => (
-                    <div key={group.label}>
-                      <div className="pattern-group-label">{group.label}</div>
-                      {group.types.map(t => (
-                        <button key={t}
-                          className={`pattern-item${patternType === t ? ' active' : ''}`}
-                          onClick={() => { setPatternType(t); setDropdownOpen(false) }}
-                        >{t}</button>
-                      ))}
-                    </div>
-                  ))
-                )}
-              </div>
-            )}
+            <div className="beats-stepper">
+              <button className="beats-btn" disabled={bpm <= MIN_BPM}
+                onClick={() => setBpm(b => Math.max(MIN_BPM, b - BPM_STEP))}>−</button>
+              <span className="beats-value">{bpm} BPM</span>
+              <button className="beats-btn" disabled={bpm >= MAX_BPM}
+                onClick={() => setBpm(b => Math.min(MAX_BPM, b + BPM_STEP))}>+</button>
+            </div>
           </div>
         </div>
 
@@ -342,15 +311,11 @@ export default function ScalesPlay() {
           {selected && (
             <button className="play-replace-btn" onClick={replaceSelected}>Replace selected</button>
           )}
+          <button className={`play-transport-btn${isPlaying ? ' playing' : ''}`}
+            onClick={togglePlayback}
+            disabled={items.length === 0}
+          >{isPlaying ? '⏹ Stop' : '▶ Play'}</button>
         </div>
-      </div>
-
-      {/* ── Transport ────────────────────────────────────────── */}
-      <div className="play-transport">
-        <button className={`play-transport-btn${isPlaying ? ' playing' : ''}`}
-          onClick={togglePlayback}
-          disabled={items.length === 0}
-        >{isPlaying ? '⏹ Stop' : '▶ Play'}</button>
       </div>
 
       {/* ── Horizontal beat list ─────────────────────────────── */}
@@ -378,8 +343,8 @@ export default function ScalesPlay() {
         </div>
       </div>
 
-      {/* ── Instrument selector ─────────────────────────────── */}
-      <div className="selectors-row play-instrument-row">
+      {/* ── Instrument selector + what it is showing ─────────── */}
+      <div className="play-info-row">
         <div className="seg-control">
           {(['guitar', 'piano'] as Instrument[]).map(inst => (
             <button key={inst}
@@ -388,23 +353,15 @@ export default function ScalesPlay() {
             >{inst.charAt(0).toUpperCase() + inst.slice(1)}</button>
           ))}
         </div>
-      </div>
-
-      {/* ── Selected item info ───────────────────────────────── */}
-      <div className="scale-info">
-        <span className="scale-title" translate="no">{itemLabel(displaySource)}</span>
-        {!selected && (
-          <span className="scale-description">Current selection — tap an item above to preview it instead</span>
-        )}
-        {displaySource.kind === 'chord' && (
-          <label className="chord-mode-label">
-            <span className="labels-toggle-text">Chord mode</span>
-            <div className={`toggle-track${chordMode ? ' on' : ''}`}
-              onClick={() => setChordMode(v => !v)}>
-              <div className="toggle-knob" />
-            </div>
-          </label>
-        )}
+        <div className="play-info-text">
+          <span className="scale-title" translate="no">{itemLabel(displaySource)}</span>
+          {displaySource.kind === 'chord' ? (
+            <Toggle label="Chord mode" className="chord-mode-label play-chord-toggle"
+              checked={chordMode} onChange={setChordMode} />
+          ) : (
+            <span className="scale-description">{selected ? 'Selected item' : 'Current selection'}</span>
+          )}
+        </div>
       </div>
 
       {/* ── Guitar fretboard ─────────────────────────────────── */}
@@ -420,6 +377,7 @@ export default function ScalesPlay() {
             <Piano onPress={press} getKeyClass={getKeyClass} showLabels />
             <div className="piano-spacer" />
           </div>
+          <ScrollBar target={pianoScrollRef} />
         </div>
       )}
     </div>

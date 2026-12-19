@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { NOTE_NAMES } from '../music'
+import { detectPitch, minBufferSize } from '../pitch'
+import { useWakeLock } from '../hooks'
+import { usePersistedState, oneOf } from '../storage'
 import './Tuner.css'
-
-const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 
 const TUNINGS: Record<string, string[]> = {
   'Standard':      ['E2', 'A2', 'D3', 'G3', 'B3', 'E4'],
@@ -9,52 +11,6 @@ const TUNINGS: Record<string, string[]> = {
   'Drop C':        ['C2', 'G2', 'C3', 'F3', 'A3', 'D4'],
   '4-String Bass': ['E1', 'A1', 'D2', 'G2'],
   '5-String Bass': ['B0', 'E1', 'A1', 'D2', 'G2'],
-}
-
-function detectPitch(buffer: Float32Array, sampleRate: number): number {
-  const N = buffer.length
-
-  // Reject silence
-  let rms = 0
-  for (let i = 0; i < N; i++) rms += buffer[i] * buffer[i]
-  if (Math.sqrt(rms / N) < 0.008) return -1
-
-  // B0 (~31 Hz) to high E (~1319 Hz)
-  const minLag = Math.ceil(sampleRate / 1400)
-  const maxLag = Math.min(Math.floor(sampleRate / 28), Math.floor(N / 2))
-
-  // Compute McLeod NSDF: m(lag) = 2*acf(lag) / (Σx² + Σx[lag+]²)
-  const nsdf = new Float32Array(maxLag + 1)
-  for (let lag = minLag; lag <= maxLag; lag++) {
-    let num = 0, d1 = 0, d2 = 0
-    for (let i = 0; i < N - lag; i++) {
-      num += buffer[i] * buffer[i + lag]
-      d1  += buffer[i] * buffer[i]
-      d2  += buffer[i + lag] * buffer[i + lag]
-    }
-    const denom = (d1 + d2) * 0.5
-    nsdf[lag] = denom > 0 ? num / denom : 0
-  }
-
-  // Find the first local maximum above threshold (= fundamental period)
-  // Threshold 0.45 works for real microphone/guitar input
-  const THRESHOLD = 0.45
-  let peakLag = -1
-  for (let lag = minLag + 1; lag < maxLag; lag++) {
-    if (nsdf[lag] > nsdf[lag - 1] && nsdf[lag] >= nsdf[lag + 1] && nsdf[lag] > THRESHOLD) {
-      peakLag = lag
-      break
-    }
-  }
-
-  if (peakLag === -1) return -1
-
-  // Parabolic interpolation for sub-sample accuracy
-  const y1 = nsdf[peakLag - 1], y2 = nsdf[peakLag], y3 = nsdf[peakLag + 1]
-  const d = 2 * y2 - y1 - y3
-  const T0 = d !== 0 ? peakLag + (y3 - y1) / (2 * d) : peakLag
-
-  return sampleRate / T0
 }
 
 function freqToNoteInfo(freq: number) {
@@ -65,7 +21,7 @@ function freqToNoteInfo(freq: number) {
   const noteIdx = ((rounded % 12) + 12) % 12
   const octave = Math.floor(rounded / 12) - 1
   return {
-    note: NOTES[noteIdx],
+    note: NOTE_NAMES[noteIdx],
     octave,
     cents,
     freq: Math.round(freq * 10) / 10,
@@ -92,7 +48,7 @@ function arcPath(r: number, startDeg: number, endDeg: number) {
 
 export default function Tuner() {
   const [active, setActive]         = useState(false)
-  const [tuning, setTuning]         = useState('Standard')
+  const [tuning, setTuning]         = usePersistedState('st-tuning', oneOf(Object.keys(TUNINGS), 'Standard'))
   const [noteInfo, setNoteInfo]     = useState<NoteInfo>(null)
   const [volume, setVolume]         = useState(0)
   const [tunedStrings, setTunedStrings] = useState<Set<string>>(new Set())
@@ -102,13 +58,22 @@ export default function Tuner() {
   const analyserRef    = useRef<AnalyserNode | null>(null)
   const audioCtxRef    = useRef<AudioContext | null>(null)
   const timerRef       = useRef<ReturnType<typeof setInterval> | null>(null)
+  const bufferRef      = useRef<Float32Array<ArrayBuffer> | null>(null)
+  // Set on unmount, so a mic stream that arrives after the user has already
+  // left the tab (the permission prompt was still open) is shut straight down.
+  const unmountedRef   = useRef(false)
+
+  useWakeLock(active)
   // Require CONFIRM_FRAMES consecutive in-tune detections before locking green
   const CONFIRM_FRAMES = 5
   const pendingTuneRef = useRef<{ key: string; count: number } | null>(null)
 
   const analyze = useCallback(() => {
     if (!analyserRef.current) return
-    const buf = new Float32Array(analyserRef.current.fftSize)
+    if (bufferRef.current?.length !== analyserRef.current.fftSize) {
+      bufferRef.current = new Float32Array(analyserRef.current.fftSize)
+    }
+    const buf = bufferRef.current
     analyserRef.current.getFloatTimeDomainData(buf)
 
     // RMS → 0-1 volume level (scale so typical playing fills ~60-80%)
@@ -145,21 +110,40 @@ export default function Tuner() {
   }, [])
 
   const startTuner = useCallback(async () => {
+    setError('')
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError('This browser cannot use the microphone here. Open the app over https.')
+      return
+    }
     try {
-      setError('')
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+      // The phone's voice-call processing treats a sustained string as
+      // background noise and suppresses it, so ask for the raw signal.
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        video: false,
+      })
+      if (unmountedRef.current) {
+        stream.getTracks().forEach(track => track.stop())
+        return
+      }
       streamRef.current = stream
       const ctx = new AudioContext()
       audioCtxRef.current = ctx
       if (ctx.state === 'suspended') await ctx.resume()
       const analyser = ctx.createAnalyser()
-      analyser.fftSize = 2048
+      // Long enough to hold two periods of the lowest bass string
+      analyser.fftSize = 2 ** Math.ceil(Math.log2(minBufferSize(ctx.sampleRate)))
       analyserRef.current = analyser
       ctx.createMediaStreamSource(stream).connect(analyser)
       setActive(true)
       timerRef.current = setInterval(analyze, 80)
-    } catch {
-      setError('Microphone access denied. Please allow mic access and try again.')
+    } catch (err) {
+      const name = err instanceof DOMException ? err.name : ''
+      setError(
+        name === 'NotFoundError' ? 'No microphone was found on this device.'
+        : name === 'NotReadableError' ? 'The microphone is in use by another app.'
+        : 'Microphone access denied. Please allow mic access and try again.'
+      )
     }
   }, [analyze])
 
@@ -177,10 +161,14 @@ export default function Tuner() {
     setTunedStrings(new Set())
   }, [])
 
-  useEffect(() => () => {
-    if (timerRef.current) clearInterval(timerRef.current)
-    streamRef.current?.getTracks().forEach(t => t.stop())
-    audioCtxRef.current?.close()
+  useEffect(() => {
+    unmountedRef.current = false
+    return () => {
+      unmountedRef.current = true
+      if (timerRef.current) clearInterval(timerRef.current)
+      streamRef.current?.getTracks().forEach(t => t.stop())
+      audioCtxRef.current?.close()
+    }
   }, [])
 
   const cents      = noteInfo?.cents ?? 0

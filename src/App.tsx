@@ -3,12 +3,14 @@ import './App.css'
 import Tuner from './components/Tuner'
 import Scales from './components/Scales'
 import Theory from './components/Theory'
+import { usePersistedState, oneOf } from './storage'
 import { version } from '../package.json'
 
-type Tab = 'tuner' | 'scales' | 'theory'
+const TABS = ['tuner', 'scales', 'theory'] as const
+type Tab = typeof TABS[number]
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<Tab>('tuner')
+  const [activeTab, setActiveTab] = usePersistedState<Tab>('st-tab', oneOf(TABS, 'tuner'))
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 

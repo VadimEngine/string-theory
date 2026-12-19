@@ -31,9 +31,7 @@ export function usesFlatEnharmonic(root: number, patternType: string): boolean {
 
 // ── Piano layout ──────────────────────────────────────────────────
 export const WHITE_W = 36
-export const WHITE_H = 132
 export const BLACK_W = 22
-export const BLACK_H = 82
 
 export interface Key {
   midi: number
@@ -90,45 +88,4 @@ export function fretX(fret: number): number {
 
 export function strY(si: number): number {
   return TOP_PAD + si * STRING_H
-}
-
-// ── Audio synthesis ───────────────────────────────────────────────
-export function playNote(midi: number, ctx: AudioContext): void {
-  const freq = 440 * Math.pow(2, (midi - 69) / 12)
-  const now  = ctx.currentTime
-  const dur  = 1.6 + (108 - midi) / 87 * 1.4
-
-  // "Missing fundamental" technique: for low notes, the fundamental sits below
-  // what small speakers can reproduce, so we shift energy into the 2nd and 3rd
-  // harmonics. The brain still hears the correct pitch (harmonic pattern is enough)
-  // but the note cuts through clearly instead of sounding muddy and bass-heavy.
-  // low = 0 at F4 and above (no change), 1 at E2 and below (full boost).
-  const low = Math.max(0, Math.min(1, (65 - midi) / 25))
-
-  const master = ctx.createGain()
-  master.gain.setValueAtTime(0, now)
-  master.gain.linearRampToValueAtTime(0.46, now + 0.006)
-  master.gain.exponentialRampToValueAtTime(0.26, now + 0.10)
-  master.gain.exponentialRampToValueAtTime(0.001, now + dur)
-  master.connect(ctx.destination)
-
-  // [partial, gain-high-notes, gain-low-notes]
-  const harmonics: [number, number, number][] = [
-    [1, 0.50, 0.12],  // fundamental — pulled back for low notes
-    [2, 0.25, 0.52],  // octave — boosted, carries pitch on small speakers
-    [3, 0.12, 0.26],  // P5 above octave — adds presence
-    [4, 0.06, 0.12],  // 2nd octave
-    [6, 0.03, 0.07],
-    [8, 0.01, 0.03],
-  ]
-
-  harmonics.forEach(([p, gHigh, gLow]) => {
-    const osc = ctx.createOscillator()
-    osc.type = 'sine'
-    osc.frequency.value = freq * p
-    const g = ctx.createGain()
-    g.gain.value = gHigh + (gLow - gHigh) * low
-    osc.connect(g); g.connect(master)
-    osc.start(now); osc.stop(now + dur + 0.05)
-  })
 }

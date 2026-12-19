@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect } from 'react'
+import { useRef, useState } from 'react'
 import {
   NOTE_NAMES,
   OPEN_STRINGS, NUM_FRETS, MARKER_FRETS,
@@ -6,6 +6,7 @@ import {
   NUM_STRINGS, FB_W, FB_H,
   fretX, strY,
 } from '../music'
+import { useWheelScroll } from '../hooks'
 import './Fretboard.css'
 
 export interface NoteStyle {
@@ -31,17 +32,7 @@ export default function Fretboard({ onPress, getNoteDisplay, showLabels = true }
   const scrollRef   = useRef<HTMLDivElement>(null)
   const [pressedPos, setPressedPos] = useState<string | null>(null)
 
-  useEffect(() => {
-    const el = scrollRef.current
-    if (!el) return
-    const onWheel = (e: WheelEvent) => {
-      if (e.deltaX !== 0) return
-      e.preventDefault()
-      el.scrollLeft += e.deltaY
-    }
-    el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
-  }, [])
+  useWheelScroll(scrollRef)
 
   function moveDrag(e: React.PointerEvent) {
     if (!draggingRef.current) return
@@ -62,8 +53,12 @@ export default function Fretboard({ onPress, getNoteDisplay, showLabels = true }
   return (
     <>
       <div className="fretboard-scroll" ref={scrollRef}>
-        <svg viewBox={`0 0 ${FB_W} ${FB_H}`} width={FB_W} height={FB_H}
-          style={{ touchAction: 'none', display: 'block' }}
+        {/* Drawn at FB_W x FB_H and scaled to the height the strip is given */}
+        <svg viewBox={`0 0 ${FB_W} ${FB_H}`}
+          style={{
+            touchAction: 'none', display: 'block', height: '100%', width: 'auto',
+            aspectRatio: `${FB_W} / ${FB_H}`,
+          }}
           onPointerMove={moveDrag}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}

@@ -1,6 +1,10 @@
 /* ── Fretboard scroll container ──────────────────────────────── */
+/* Takes whatever height is left on the screen (within limits) and the
+   drawing scales to it, so the page itself never has to scroll. */
 .fretboard-scroll {
-  flex-shrink: 0;
+  flex: 1 1 216px;
+  min-height: 140px;
+  max-height: 276px;
   overflow-x: auto;
   overflow-y: hidden;
   -webkit-overflow-scrolling: touch;

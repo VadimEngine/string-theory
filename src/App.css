@@ -31,7 +31,7 @@
 .app-menu {
   position: absolute;
   top: 50%;
-  right: 12px;
+  right: 6px;
   transform: translateY(-50%);
 }
 
@@ -40,9 +40,9 @@
   flex-direction: column;
   justify-content: center;
   gap: 4px;
-  width: 30px;
-  height: 30px;
-  padding: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0 8px;
   border: none;
   background: transparent;
   cursor: pointer;
@@ -113,15 +113,16 @@
 
 .nav-btn {
   flex: 1;
-  padding: 13px 8px;
+  padding: 0 8px;
   background: transparent;
   border: none;
   color: rgba(255, 255, 255, 0.38);
-  font-size: 0.85rem;
+  font-size: 0.88rem;
   font-weight: 500;
   cursor: pointer;
   transition: color 0.2s ease;
   position: relative;
+  min-height: 52px;
 }
 
 .nav-btn.active {
@@ -148,4 +149,29 @@
   justify-content: center;
   color: rgba(255, 255, 255, 0.2);
   font-size: 0.95rem;
+}
+
+/* ── Short screens ───────────────────────────────────────────────
+   Small phones (or a phone with the keyboard-less browser bars showing)
+   have little height to spare: tighten the chrome and controls a little so
+   every screen still fits without scrolling. */
+@media (max-height: 700px) {
+  .app .app-header { padding: 8px 16px 7px; }
+  .app .nav-btn { min-height: 46px; }
+
+  .app .seg-btn,
+  .app .scales-subtab-btn,
+  .app .theory-tab-btn,
+  .app .et-mode-btn,
+  .app .preset-btn,
+  .app .root-btn,
+  .app .et-learn-root-btn,
+  .app .rn-key-btn,
+  .app .quiz-note-btn { min-height: 32px; }
+  .app .scales-play .root-btn { min-height: 30px; }
+
+  .app .scales { gap: 6px; padding: 6px 14px; }
+  .app .tuner { gap: 8px; padding: 10px 16px; }
+  .app .tuner-readout { min-height: 84px; padding: 8px 24px; }
+  .app .staff-svg { height: clamp(96px, 20dvh, 200px); }
 }
